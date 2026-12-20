@@ -14,7 +14,12 @@ class HydraeroInputTest : public QObject {
 private slots:
     void engineOrdersExactFirst();
     void enginePagingWraps();
+    void engineWholeSentenceFirstCandidate();
+    void engineMultiWordCandidates();
+    void enginePartialSyllableStillSuggests();
+    void engineEmptyBufferHasNoCandidates();
     void panelComposesAndCommits();
+    void panelWholeSentenceCommits();
     void panelEnglishIsLiteral();
     void panelForcesEnglishForPasswordAndCode();
     void panelGeometryTwoCells();
@@ -40,10 +45,11 @@ void HydraeroInputTest::engineOrdersExactFirst() {
     engine.appendLetter(QChar('n'));
     engine.appendLetter(QChar('g'));
     QVERIFY(!engine.candidates().isEmpty());
-    QCOMPARE(engine.candidates().constFirst(), QStringLiteral("曾"));
-    QVERIFY(engine.candidates().contains(QStringLiteral("赠")));
-    QCOMPARE(engine.commitText(0), QStringLiteral("曾"));
-    QCOMPARE(engine.commitText(99), QStringLiteral("曾")); // fallback
+    // Everyday reading wins for the bare syllable; the surname 曾 stays a candidate.
+    QCOMPARE(engine.candidates().constFirst(), QStringLiteral("赠"));
+    QVERIFY(engine.candidates().contains(QStringLiteral("曾")));
+    QCOMPARE(engine.commitText(0), QStringLiteral("赠"));
+    QCOMPARE(engine.commitText(99), QStringLiteral("赠")); // fallback to first candidate
     Q_UNUSED(cands);
 }
 
@@ -63,6 +69,57 @@ void HydraeroInputTest::enginePagingWraps() {
     QCOMPARE(engine.page(), firstPage);
 }
 
+void HydraeroInputTest::engineWholeSentenceFirstCandidate() {
+    PinyinEngine engine;
+    for (const QChar ch : QStringLiteral("nihaoshijie")) {
+        engine.appendLetter(ch);
+    }
+    QVERIFY(!engine.candidates().isEmpty());
+    QCOMPARE(engine.candidates().constFirst(), QStringLiteral("你好世界"));
+    QCOMPARE(engine.commitText(0), QStringLiteral("你好世界"));
+
+    // Longer stream: still one whole-sentence decode (frequency picks 是 for shi).
+    PinyinEngine engine2;
+    for (const QChar ch : QStringLiteral("woaishanghaideshi")) {
+        engine2.appendLetter(ch);
+    }
+    QVERIFY(!engine2.candidates().isEmpty());
+    QVERIFY(engine2.candidates().constFirst().startsWith(QStringLiteral("我爱上海的")));
+}
+
+void HydraeroInputTest::engineMultiWordCandidates() {
+    PinyinEngine engine;
+    for (const QChar ch : QStringLiteral("nihao")) {
+        engine.appendLetter(ch);
+    }
+    QVERIFY(engine.candidates().contains(QStringLiteral("你好")));
+    QCOMPARE(engine.candidates().constFirst(), QStringLiteral("你好"));
+
+    PinyinEngine engine2;
+    for (const QChar ch : QStringLiteral("xiexienin")) {
+        engine2.appendLetter(ch);
+    }
+    QCOMPARE(engine2.candidates().constFirst(), QStringLiteral("谢谢您"));
+}
+
+void HydraeroInputTest::enginePartialSyllableStillSuggests() {
+    PinyinEngine engine;
+    for (const QChar ch : QStringLiteral("woaishanghaide")) {
+        engine.appendLetter(ch);
+    }
+    // Incomplete last syllable: whole-buffer decoding cannot tile exactly,
+    // so the tail must still segment (partial tile) and offer the best decode
+    // of the complete prefix plus the leftover-initial candidates.
+    QVERIFY(!engine.candidates().isEmpty());
+    QVERIFY(engine.candidates().constFirst().startsWith(QStringLiteral("我爱上海")));
+}
+
+void HydraeroInputTest::engineEmptyBufferHasNoCandidates() {
+    PinyinEngine engine;
+    QVERIFY(engine.candidates().isEmpty());
+    QVERIFY(!engine.composing());
+}
+
 void HydraeroInputTest::panelComposesAndCommits() {
     QWidget host;
     auto* user = new QLineEdit(&host);
@@ -78,13 +135,38 @@ void HydraeroInputTest::panelComposesAndCommits() {
         key->click();
         QCoreApplication::processEvents();
     }
-    QCOMPARE(user->text(), QStringLiteral("zhanghu")); // rendered buffer
+    QCOMPARE(user->text(), QStringLiteral("账户")); // in-field preview = first candidate
 
     QPushButton* space = keyByText(panel, QStringLiteral("空格"));
     QVERIFY(space);
     space->click();
     QCoreApplication::processEvents();
     QCOMPARE(user->text(), QStringLiteral("账户"));
+}
+
+void HydraeroInputTest::panelWholeSentenceCommits() {
+    QWidget host;
+    auto* user = new QLineEdit(&host);
+    user->setObjectName(QStringLiteral("user"));
+    KeyboardPanel panel(&host);
+    panel.attachField(user, KeyboardPanel::FieldKind::Username);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+
+    for (const QChar ch : QStringLiteral("nihaoshijie")) {
+        QPushButton* key = keyByText(panel, QString(ch));
+        QVERIFY2(key, qPrintable(QStringLiteral("no key %1").arg(ch)));
+        key->click();
+        QCoreApplication::processEvents();
+    }
+    // While composing, the field shows the first candidate (not raw pinyin).
+    QCOMPARE(user->text(), QStringLiteral("你好世界"));
+
+    QPushButton* space = keyByText(panel, QStringLiteral("空格"));
+    QVERIFY(space);
+    space->click();
+    QCoreApplication::processEvents();
+    QCOMPARE(user->text(), QStringLiteral("你好世界"));
 }
 
 void HydraeroInputTest::panelEnglishIsLiteral() {

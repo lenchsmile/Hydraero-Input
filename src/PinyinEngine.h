@@ -3,14 +3,28 @@
 #include <QString>
 #include <QStringList>
 
-// Pure pinyin composition engine (no widgets). The widget panel +
-// host field own rendering/commit; this class owns the buffer,
-// candidate ordering and paging.
+// Whole-sentence pinyin composition engine (no widgets). The widget
+// panel + host field own rendering/commit; this class owns the buffer,
+// syllable segmentation, whole-sentence decoding and paging.
 //
-// Ordering contract: exact full-length matches first, then prefix
-// matches in declaration order (declaration order IS frequency order
-// in PinyinData). Space/Enter commit candidate 0. Backspace edits the
-// buffer before touching committed text. Cancel drops the buffer.
+// Model: the buffer is the raw pinyin stream (no separators). Candidates
+// are segmentations of the whole stream into dictionary words/characters
+// (dynamic programming over the trailing syllable ambiguity), ranked by:
+//   1. longer matched words first (fewer segments),
+//   2. top-ranked word match,
+//   3. declaration (frequency) order of the segments.
+// The first candidate is always the best whole-sentence decode, so
+// typing "woaishanghaideshi" continuously yields
+// "我爱上海的市" and Space commits it in one keystroke.
+//
+// While the last syllable is still incomplete (e.g. buffer ends in
+// "de" from "woaishanghaide"), no exact tiling exists: the complete
+// prefix decodes fully and the leftover letters ride along as
+// first-candidate prefix suggestions, so the candidate bar never goes
+// empty mid-syllable.
+//
+// Ordering contract: Space/Enter commit candidate 0. Backspace edits
+// the buffer before touching committed text. Cancel drops the buffer.
 
 class PinyinEngine {
 public:

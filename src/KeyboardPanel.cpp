@@ -510,16 +510,25 @@ void KeyboardPanel::backspaceActive() {
     }
 }
 
+QString KeyboardPanel::compositionText() const {
+    if (!m_engine.composing()) {
+        return QString();
+    }
+    const QStringList candidates = m_engine.candidates();
+    return candidates.isEmpty() ? m_engine.buffer() : candidates.constFirst();
+}
+
 void KeyboardPanel::renderComposition() {
     if (!m_activeField || !m_engine.composing()) {
         return;
     }
     const int ins = qBound(0, m_snapshotCursor, m_snapshotText.size());
-    const QString rendered = m_snapshotText.left(ins) + m_engine.buffer() + m_snapshotText.mid(ins);
+    const QString preview = compositionText();
+    const QString rendered = m_snapshotText.left(ins) + preview + m_snapshotText.mid(ins);
     const QSignalBlocker blocker(m_activeField);
     m_rendering = true;
     m_activeField->setText(rendered);
-    m_activeField->setCursorPosition(ins + m_engine.buffer().size());
+    m_activeField->setCursorPosition(ins + preview.size());
     m_rendering = false;
 }
 

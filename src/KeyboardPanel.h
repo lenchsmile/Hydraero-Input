@@ -72,6 +72,7 @@ private:
     void renderComposition();
     void restoreCommitted();
     void clearComposition();
+    [[nodiscard]] QString compositionText() const;
     void refreshCandidates();
     void commitCandidate(int index);
     void commitRaw();
